@@ -8,7 +8,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 
 /* ---------- armazenamento ---------- */
 const LS='inventa3d.v1';
-const DEF_CFG={tarifa:0.9832,potencia:100,valorImpressora:4500,vidaUtil:5000,manutHora:0.25,falha:10,maoObraHora:30,precoHoraMaquina:8,margemMaterial:0,modoPreco:'hora',multiplicador:2.5,validade:7,empresa:'Inventa 3D',contato:'',seq:1,
+const DEF_CFG={tarifa:0.9832,potencia:100,valorImpressora:4500,vidaUtil:5000,usaDep:true,usaMan:true,manutAnual:300,horasAno:1200,falha:10,precoHoraMaquina:8,margemMaterial:0,modoPreco:'hora',multiplicador:2.5,validade:7,empresa:'Inventa 3D',contato:'',seq:1,
   filamentos:[{id:'pla',nome:'PLA Básico',preco:100},{id:'petg',nome:'PETG',preco:110},{id:'silk',nome:'PLA Silk',preco:120}]};
 let db={cfg:structuredClone(DEF_CFG),quotes:[],clientes:[]};
 /* ---------- guardrails de dados: tipagem, limites e saneamento (localStorage e backup importado) ---------- */
@@ -23,10 +23,11 @@ function cleanQuote(q){q=q||{};const pecas=(Array.isArray(q.pecas)?q.pecas:[]).s
   // migração: purga global antiga vai para o 1º item, marcado como multicolor
   if(n(q.purga)>0&&!pecas.some(p=>p.multi)){pecas[0].multi=true;pecas[0].purga=NUM(q.purga,0,100000)/Math.max(1,pecas[0].rep)}
   return{id:ID(q.id),numero:q.numero?S(q.numero,12).replace(/\D/g,''):null,data:ISO(q.data),cliente:{nome:S(q.cliente?.nome,120),tel:S(q.cliente?.tel,30).replace(/[^\d()+\- ]/g,'')},
-    pecas,moH:NUM(q.moH,0,1000),outros:NUM(q.outros,0,1e6),prazo:S(q.prazo,80),obs:S(q.obs,1000),total:NUM(q.total,0,1e9),atualizado:q.atualizado?ISO(q.atualizado):undefined}}
+    pecas,outros:NUM(q.outros,0,1e6),prazo:S(q.prazo,80),obs:S(q.obs,1000),total:NUM(q.total,0,1e9),atualizado:q.atualizado?ISO(q.atualizado):undefined}}
 function cleanDB(d){d=d||{};const c={...DEF_CFG};const dc=d.cfg||{};
   for(const k of Object.keys(DEF_CFG)){if(k==='filamentos')continue;const def=DEF_CFG[k];if(dc[k]==null)continue;
-    c[k]=typeof def==='number'?NUM(dc[k],0,1e7):S(dc[k],120)}
+    c[k]=typeof def==='boolean'?dc[k]===true:typeof def==='number'?NUM(dc[k],0,1e7):S(dc[k],120)}
+  if(dc.manutHora!=null&&dc.manutAnual==null)c.manutAnual=NUM(dc.manutHora,0,1000)*c.horasAno;
   if(c.modoPreco!=='mult')c.modoPreco='hora';
   if(Array.isArray(dc.filamentos)&&dc.filamentos.length)c.filamentos=dc.filamentos.slice(0,50).map(f=>({id:ID(f.id),nome:S(f.nome,60),preco:NUM(f.preco,0,10000)}));
   return{cfg:c,quotes:(Array.isArray(d.quotes)?d.quotes:[]).slice(0,5000).map(cleanQuote),
@@ -41,13 +42,16 @@ const novaPeca=()=>cleanPeca({fil:[{fid:cfg().filamentos[0]?.id||'',g:0}],pp:1,r
 const novoQuote=()=>cleanQuote({});
 let Q=novoQuote();
 
-function filById(id){return cfg().filamentos.find(f=>f.id===id)}
+// filamento inexistente (vazio ou removido do catálogo) cai no 1º do catálogo — nunca custo zero silencioso
+function filById(id){const L=cfg().filamentos;return L.find(f=>f.id===id)||L[0]}
+const depHora=c=>c.usaDep&&n(c.vidaUtil)>0?n(c.valorImpressora)/n(c.vidaUtil):0;
+const manHora=c=>c.usaMan&&n(c.horasAno)>0?n(c.manutAnual)/n(c.horasAno):0;
 
 /* Modelo: cada item = uma PLACA do Bambu Studio.
    tempo e gramas = da placa inteira; pp = peças na placa; rep = quantas vezes imprime a placa.
    multi = placa com mais de 1 cor/filamento (AMS Lite) -> habilita filamentos extras e purga. */
 function calc(q=Q){
-  const c=cfg(),fal=n(c.falha)/100,mm=n(c.margemMaterial)/100,depH=n(c.vidaUtil)>0?n(c.valorImpressora)/n(c.vidaUtil):0;
+  const c=cfg(),fal=n(c.falha)/100,mm=n(c.margemMaterial)/100,depH=depHora(c),manH=manHora(c);
   const avgG=(c.filamentos.reduce((a,f)=>a+n(f.preco),0)/Math.max(1,c.filamentos.length))/1000;
   const tot={energia:0,dep:0,man:0,mat:0,purga:0,purgaG:0,fal:0,precoHora:0,precoMult:0,gramas:0,horas:0};
   const itens=q.pecas.map(p=>{
@@ -55,14 +59,14 @@ function calc(q=Q){
     let gp=0,mp=0;for(const f of fils){const g=n(f.g),fi=filById(f.fid);gp+=g;mp+=g/1000*(fi?n(fi.preco):0)}
     const horas=hp*rep,gramas=gp*rep,unidades=pp*rep;
     const purgaG=p.multi?n(p.purga)*rep:0,purga=purgaG*(gp>0?mp/gp:avgG);
-    const mat=mp*rep+purga,energia=horas*n(c.potencia)/1000*n(c.tarifa),dep=horas*depH,man=horas*n(c.manutHora);
+    const mat=mp*rep+purga,energia=horas*n(c.potencia)/1000*n(c.tarifa),dep=horas*depH,man=horas*manH;
     const base=energia+dep+man+mat,falC=base*fal;
     const pHora=horas*n(c.precoHoraMaquina)+mat*(1+mm)+falC;      // falha entra uma vez, como custo repassado
     const pMult=(base+falC)*n(c.multiplicador);
     Object.entries({energia,dep,man,mat,purga,purgaG,fal:falC,precoHora:pHora,precoMult:pMult,gramas,horas}).forEach(([k,v])=>tot[k]+=v);
     const total=c.modoPreco==='mult'?pMult:pHora;
-    return{nome:p.nome||'Peça',qtd:unidades,horas,gramas,purgaG,unit:unidades?total/unidades:0,total,hp,gp,multi:p.multi}});
-  const mo=n(q.moH)*n(c.maoObraHora),out=n(q.outros);
+    return{nome:p.nome||'Peça',qtd:unidades,horas,gramas,purgaG,matC:mp*rep,purgaC:purga,unit:unidades?total/unidades:0,total,hp,gp,multi:p.multi}});
+  const mo=0,out=n(q.outros);
   const custo=tot.energia+tot.dep+tot.man+tot.mat+tot.fal+mo+out;
   const precoHora=tot.precoHora+mo+out,precoMult=tot.precoMult+mo+out,preco=c.modoPreco==='mult'?precoMult:precoHora;
   return{horas:tot.horas,gramas:tot.gramas,purgaG:tot.purgaG,purga:tot.purga,kwh:tot.horas*n(c.potencia)/1000,energia:tot.energia,mat:tot.mat-tot.purga,dep:tot.dep,man:tot.man,falCusto:tot.fal,mo,out,custo,preco,precoHora,precoMult,lucro:preco-custo,itens};
@@ -93,8 +97,8 @@ function renderPecas(){
 }
 function renderSums(r){document.querySelectorAll('.peca').forEach((el,i)=>{const it=r.itens[i];if(!it)return;const s=el.querySelector('[data-sum]');
   const warn=(it.hp>24||it.gp>1000)?'<br><b style="color:var(--bad)">Confira: mais de 24 h ou 1 kg por placa é incomum na A1.</b>':'';
-  const pg=it.multi?` · purga <b class="num">${Math.round(it.purgaG)} g</b>`:' · sem purga';
-  s.innerHTML=`Total: <b class="num">${it.qtd}</b> peça(s) · <b class="num">${hfmt(it.horas)}</b> · <b class="num">${Math.round(it.gramas)} g</b>${pg}<br>Por peça: <b class="num">${hfmt(it.qtd?it.horas/it.qtd:0)}</b> · <b class="num">${(it.qtd?it.gramas/it.qtd:0).toFixed(1).replace('.',',')} g</b> · <b class="num">${brl(it.unit)}</b>${warn}`})}
+  const pg=it.multi?` · purga <b class="num">${Math.round(it.purgaG)} g</b> (${brl(it.purgaC)})`:' · sem purga';
+  s.innerHTML=`Total: <b class="num">${it.qtd}</b> peça(s) · <b class="num">${hfmt(it.horas)}</b> · <b class="num">${Math.round(it.gramas)} g</b> = <b class="num">${brl(it.matC)}</b>${pg}<br>Por peça: <b class="num">${hfmt(it.qtd?it.horas/it.qtd:0)}</b> · <b class="num">${(it.qtd?it.gramas/it.qtd:0).toFixed(1).replace('.',',')} g</b> · <b class="num">${brl(it.unit)}</b>${warn}`})}
 $('pecas').addEventListener('input',e=>{
   const pe=e.target.closest('.peca');if(!pe)return;const p=Q.pecas[+pe.dataset.i];const f=e.target.dataset.f;
   if(f==='multi'){p.multi=e.target.checked;renderPecas();update();return}
@@ -114,10 +118,10 @@ $('pecas').addEventListener('click',e=>{
 $('addPeca').onclick=()=>{Q.pecas.push(novaPeca());renderPecas();update()};
 
 /* ---------- campos do projeto ---------- */
-const bind=[['cNome',v=>Q.cliente.nome=v],['cTel',v=>Q.cliente.tel=v],['moH',v=>Q.moH=v],['outros',v=>Q.outros=v],['prazo',v=>Q.prazo=v],['obs',v=>Q.obs=v]];
+const bind=[['cNome',v=>Q.cliente.nome=v],['cTel',v=>Q.cliente.tel=v],['outros',v=>Q.outros=v],['prazo',v=>Q.prazo=v],['obs',v=>Q.obs=v]];
 bind.forEach(([id,fn])=>$(id).addEventListener('input',e=>{fn(e.target.value);if(id==='cNome')autoTel();update()}));
 function autoTel(){const c=db.clientes.find(x=>x.nome.toLowerCase()===Q.cliente.nome.trim().toLowerCase());if(c&&!$('cTel').value){$('cTel').value=c.tel;Q.cliente.tel=c.tel}}
-function fillForm(){$('cNome').value=Q.cliente.nome;$('cTel').value=Q.cliente.tel;$('moH').value=Q.moH;$('outros').value=Q.outros;$('prazo').value=Q.prazo;$('obs').value=Q.obs;
+function fillForm(){$('cNome').value=Q.cliente.nome;$('cTel').value=Q.cliente.tel;$('outros').value=Q.outros;$('prazo').value=Q.prazo;$('obs').value=Q.obs;
   $('qNum').textContent=Q.numero?('Nº '+Q.numero):'novo';renderPecas();update()}
 function renderClientes(){$('cliList').innerHTML=db.clientes.map(c=>`<option value="${esc(c.nome)}">${esc(c.tel)}</option>`).join('')}
 
@@ -125,7 +129,7 @@ function waLink(r){
   const d=String(Q.cliente.tel).replace(/\D/g,'');if(d.length<10)return null;
   const num=d.length<=11?'55'+d:d;
   const linhas=r.itens.map(i=>`• ${i.qtd}x ${i.nome}: ${brl(i.total)}`).join('\n');
-  const t=`Olá ${Q.cliente.nome||''}! Orçamento ${cfg().empresa}${Q.numero?' nº '+Q.numero:''}:\n${linhas}${r.mo?'\n• Acabamento: '+brl(r.mo):''}${r.out?'\n• Outros: '+brl(r.out):''}\n*Total: ${brl(r.preco)}*${Q.prazo?'\nPrazo: '+Q.prazo:''}\nValidade: ${cfg().validade} dias.`;
+  const t=`Olá ${Q.cliente.nome||''}! Orçamento ${cfg().empresa}${Q.numero?' nº '+Q.numero:''}:\n${linhas}${r.out?'\n• Outros: '+brl(r.out):''}\n*Total: ${brl(r.preco)}*${Q.prazo?'\nPrazo: '+Q.prazo:''}\nValidade: ${cfg().validade} dias.`;
   return 'https://wa.me/'+num+'?text='+encodeURIComponent(t);
 }
 
@@ -133,8 +137,8 @@ function update(){
   const r=calc();
   $('rPreco').textContent=brl(r.preco);$('rHoras').textContent=hfmt(r.horas);$('rKwh').textContent=r.kwh.toFixed(2).replace('.',',');
   $('rEn').textContent=brl(r.energia);$('rG').textContent=Math.round(r.gramas);$('rMat').textContent=brl(r.mat);$('rPG').textContent=Math.round(r.purgaG);$('rPur').textContent=brl(r.purga);$('rDep').textContent=brl(r.dep);
-  $('rMan').textContent=brl(r.man);$('rFal').textContent=brl(r.falCusto);$('rMo').textContent=brl(r.mo);$('rOut').textContent=brl(r.out);
-  $('rCusto').textContent=brl(r.custo);$('rCh').textContent=r.horas>0?brl((r.custo-r.mo-r.out)/r.horas)+'/h':'—';
+  $('rMan').textContent=brl(r.man);$('rFal').textContent=brl(r.falCusto);$('rOut').textContent=brl(r.out);
+  $('rCusto').textContent=brl(r.custo);$('rCh').textContent=r.horas>0?brl((r.custo-r.out)/r.horas)+'/h':'—';
   const pct=r.preco>0?r.lucro/r.preco*100:0;
   $('rLucro').innerHTML=r.preco>0?`Lucro <b class="num">${brl(r.lucro)}</b> <span class="pill ${r.lucro>=0?'ok':'bad'}">${pct.toFixed(0)}% do preço</span>${r.lucro<0?' — preço/hora abaixo do custo':''}`:'';
   renderSums(r);
@@ -170,10 +174,11 @@ $('histList').addEventListener('click',e=>{
 });
 
 /* ---------- config ---------- */
-function fillCfg(){document.querySelectorAll('[data-k]').forEach(el=>el.value=cfg()[el.dataset.k]);
-  $('depH').textContent=brl(n(cfg().vidaUtil)>0?n(cfg().valorImpressora)/n(cfg().vidaUtil):0)+'/h';renderFilCat()}
-document.querySelectorAll('[data-k]').forEach(el=>['input','change'].forEach(ev=>el.addEventListener(ev,()=>{cfg()[el.dataset.k]=el.dataset.t==='s'?el.value:n(el.value);persist();
-  $('depH').textContent=brl(n(cfg().vidaUtil)>0?n(cfg().valorImpressora)/n(cfg().vidaUtil):0)+'/h';update()})));
+function fillCfg(){document.querySelectorAll('[data-k]').forEach(el=>{if(el.dataset.t==='b')el.checked=!!cfg()[el.dataset.k];else el.value=cfg()[el.dataset.k]});
+  cfgCalc();renderFilCat()}
+function cfgCalc(){$('depH').textContent=cfg().usaDep?brl(depHora(cfg())):'R$ 0,00 (desligada)';$('manH').textContent=cfg().usaMan?brl(manHora(cfg())):'R$ 0,00 (desligada)'}
+document.querySelectorAll('[data-k]').forEach(el=>['input','change'].forEach(ev=>el.addEventListener(ev,()=>{cfg()[el.dataset.k]=el.dataset.t==='b'?el.checked:el.dataset.t==='s'?S(el.value,120):n(el.value);persist();
+  cfgCalc();update()})));
 function renderFilCat(){
   $('filCat').innerHTML=cfg().filamentos.map((f,i)=>`<div class="fil" data-i="${i}" style="grid-template-columns:minmax(0,1fr) 100px 34px">
    <input data-c="nome" value="${esc(f.nome)}" aria-label="Nome do filamento"><input data-c="preco" type="number" step="1" inputmode="decimal" value="${esc(f.preco)}" aria-label="R$/kg">
@@ -219,7 +224,6 @@ function gerarPDF(){
   const line=(desc,qtd,tempo,un,tot)=>{if(y>260){doc.addPage();y=20}const d=doc.splitTextToSize(desc,78);doc.text(d,cols[0]+2,y);doc.text(String(qtd),cols[1]+8,y,{align:'center'});
     doc.text(tempo,cols[2]+12,y,{align:'center'});doc.text(un,cols[3]+20,y,{align:'right'});doc.text(tot,cols[4]-2,y,{align:'right'});y+=5*d.length+2;doc.setDrawColor(227,223,216);doc.line(M,y-4,W-M,y-4)};
   r.itens.forEach(i=>line(i.nome,i.qtd,hfmt(i.qtd?i.horas/i.qtd:0),brl(i.unit),brl(i.total)));
-  if(r.mo>0)line('Acabamento / pós-processamento','-','-','-',brl(r.mo));
   if(r.out>0)line('Outros (embalagem, frete)','-','-','-',brl(r.out));
   y+=4;doc.setFillColor(...ORG);doc.roundedRect(W-M-80,y-6,80,13,2,2,'F');doc.setTextColor(255);doc.setFont('helvetica','bold');doc.setFontSize(13);
   doc.text('TOTAL',W-M-76,y+2.5);doc.text(brl(r.preco),W-M-4,y+2.5,{align:'right'});doc.setTextColor(30);y+=18;
@@ -239,6 +243,7 @@ $('dlgNo').onclick=()=>$('dlg').classList.remove('on');$('dlgYes').onclick=()=>{
 function tab(t){document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===t));
   $('tab-orc').hidden=t!=='orc';$('tab-res').hidden=t!=='orc';$('tab-hist').hidden=t!=='hist';$('tab-cfg').hidden=t!=='cfg';if(t==='hist')renderHist();scrollTo(0,0)}
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>tab(b.dataset.tab));
+document.querySelectorAll('[data-goto]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();tab(a.dataset.goto)}));
 
 fillCfg();renderClientes();fillForm();renderHist();
 

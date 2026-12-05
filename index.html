@@ -48,6 +48,8 @@ button.x{background:transparent;color:var(--mut);padding:6px 8px;font-size:18px;
 .chk input{width:20px;height:20px;flex:none;margin:0;accent-color:var(--acc)}
 .unit{position:relative}.unit input{padding-right:24px}.unit span{position:absolute;right:9px;top:50%;transform:translateY(-50%);color:var(--mut);font-size:12px}
 .sum{background:var(--bg);border-radius:8px;padding:8px;margin-top:4px}
+.calcbox{background:var(--soft);border-radius:9px;padding:9px 10px;font-size:13px}
+.res a{color:var(--acc);font-size:12px;margin-left:4px}
 .actions{display:flex;gap:8px;flex-wrap:wrap}
 </style>
 <header><div class="logo">i3D</div><div><h1>Inventa 3D</h1><small>Orçamentos · Bambu Lab A1 + AMS Lite</small></div></header>
@@ -73,8 +75,7 @@ button.x{background:transparent;color:var(--mut);padding:6px 8px;font-size:18px;
   <div class="card">
     <h2>Extras do projeto</h2>
     <div class="row">
-      <div><label for="moH">Mão de obra/pós (h)</label><input id="moH" type="number" inputmode="decimal" min="0" step="0.25" value="0"></div>
-      <div><label for="outros">Outros R$ (embalagem, frete)</label><input id="outros" type="number" inputmode="decimal" min="0" step="0.5" value="0"></div>
+      <div style="grid-column:1/-1"><label for="outros">Outros custos R$ (embalagem, frete, acabamento)</label><input id="outros" type="number" inputmode="decimal" min="0" step="0.5" value="0"></div>
     </div>
     <div class="row r1"><div><label for="prazo">Prazo de entrega</label><input id="prazo" maxlength="80" placeholder="ex: 3 dias úteis"></div></div>
     <div class="row r1"><div><label for="obs">Observações (vão no PDF)</label><textarea id="obs" rows="2" maxlength="1000"></textarea></div></div>
@@ -101,10 +102,9 @@ button.x{background:transparent;color:var(--mut);padding:6px 8px;font-size:18px;
     <span class="k">Energia (<span id="rKwh">0</span> kWh)</span><span class="v num" id="rEn"></span>
     <span class="k">Filamento (<span id="rG">0</span> g)</span><span class="v num" id="rMat"></span>
     <span class="k">Purga AMS (<span id="rPG">0</span> g)</span><span class="v num" id="rPur"></span>
-    <span class="k">Depreciação</span><span class="v num" id="rDep"></span>
-    <span class="k">Manutenção</span><span class="v num" id="rMan"></span>
+    <span class="k">Depreciação <a href="#" data-goto="cfg">ajustar</a></span><span class="v num" id="rDep"></span>
+    <span class="k">Manutenção <a href="#" data-goto="cfg">ajustar</a></span><span class="v num" id="rMan"></span>
     <span class="k">Reserva p/ falhas</span><span class="v num" id="rFal"></span>
-    <span class="k">Mão de obra/pós</span><span class="v num" id="rMo"></span>
     <span class="k">Outros</span><span class="v num" id="rOut"></span>
     <span class="sep"></span>
     <span class="k"><b>Custo real</b></span><span class="v num"><b id="rCusto"></b></span>
@@ -145,28 +145,36 @@ nav button[aria-selected=true]{color:var(--acc);background:var(--soft)}
     </div>
     <p class="hint">Conta CPFL nov/2026: R$ 277,25 ÷ 282 kWh = <b>0,9832</b> (bandeira verde). Bandeira amarela/vermelha: atualize. A1 em PLA: 95 W médio (Bambu Lab); 100 W cobre o AMS Lite. PETG: use ~110 W.</p>
   </div>
-  <div class="card"><h2>Impressora</h2>
-    <div class="row r3">
-      <div><label for="k_valor">Valor A1 Combo R$</label><input id="k_valor" data-k="valorImpressora" type="number" step="10" inputmode="decimal"></div>
-      <div><label for="k_vida">Vida útil (h)</label><input id="k_vida" data-k="vidaUtil" type="number" step="100" inputmode="numeric"></div>
-      <div><label for="k_man">Manutenção R$/h</label><input id="k_man" data-k="manutHora" type="number" step="0.05" inputmode="decimal"></div>
+  <div class="card"><h2>Depreciação da impressora</h2>
+    <label class="chk"><input type="checkbox" id="k_usaDep" data-k="usaDep" data-t="b"> <span><b>Cobrar depreciação</b> — recupera o valor da A1 Combo ao longo da vida útil</span></label>
+    <div class="row">
+      <div><label for="k_valor">Valor pago na A1 Combo (R$)</label><input id="k_valor" data-k="valorImpressora" type="number" step="10" inputmode="decimal"></div>
+      <div><label for="k_vida">Vida útil estimada (h de impressão)</label><input id="k_vida" data-k="vidaUtil" type="number" step="100" inputmode="numeric"></div>
     </div>
-    <p class="hint">Manutenção = bicos, placa PEI, PTFE, lubrificação ÷ horas. Depreciação/h atual: <b class="num" id="depH"></b></p>
+    <div class="calcbox">Depreciação = valor ÷ vida útil = <b class="num" id="depH"></b> por hora impressa</div>
+    <p class="hint">Vida útil não tem número oficial da Bambu Lab: é estimativa. Mais horas = custo/h menor.</p>
+  </div>
+  <div class="card"><h2>Manutenção</h2>
+    <label class="chk"><input type="checkbox" id="k_usaMan" data-k="usaMan" data-t="b"> <span><b>Cobrar manutenção</b> — peças de desgaste (bico, placa PEI, PTFE, lubrificante)</span></label>
+    <div class="row">
+      <div><label for="k_manAno">Gasto com peças por ano (R$)</label><input id="k_manAno" data-k="manutAnual" type="number" step="10" inputmode="decimal"></div>
+      <div><label for="k_hAno">Horas impressas por ano</label><input id="k_hAno" data-k="horasAno" type="number" step="50" inputmode="numeric"></div>
+    </div>
+    <div class="calcbox">Manutenção = gasto anual ÷ horas por ano = <b class="num" id="manH"></b> por hora impressa</div>
   </div>
   <div class="card"><h2>Preço</h2>
     <div class="row">
       <div><label for="k_phm">Preço hora de máquina R$/h</label><input id="k_phm" data-k="precoHoraMaquina" type="number" step="0.5" inputmode="decimal"></div>
-      <div><label for="k_mo">Mão de obra R$/h</label><input id="k_mo" data-k="maoObraHora" type="number" step="1" inputmode="decimal"></div>
+      <div><label for="k_mult">Multiplicador sobre custo</label><input id="k_mult" data-k="multiplicador" type="number" step="0.1" inputmode="decimal"></div>
     </div>
     <div class="row">
       <div><label for="k_fal">Taxa de falha %</label><input id="k_fal" data-k="falha" type="number" step="1" inputmode="decimal"></div>
       <div><label for="k_mm">Margem sobre filamento %</label><input id="k_mm" data-k="margemMaterial" type="number" step="1" inputmode="decimal"></div>
     </div>
-    <div class="row">
+    <div class="row r1">
       <div><label for="k_modo">Modo de preço</label><select id="k_modo" data-k="modoPreco" data-t="s"><option value="hora">Hora de máquina</option><option value="mult">Custo × multiplicador</option></select></div>
-      <div><label for="k_mult">Multiplicador sobre custo</label><input id="k_mult" data-k="multiplicador" type="number" step="0.1" inputmode="decimal"></div>
     </div>
-    <p class="hint"><b>Hora de máquina:</b> horas × R$/h + filamento × (1+margem) + reserva de falha + mão de obra + outros.<br><b>Multiplicador:</b> (energia + depreciação + manutenção + filamento + falha) × fator + mão de obra + outros. Escala melhor em impressões longas.</p>
+    <p class="hint"><b>Hora de máquina:</b> horas × R$/h + filamento × (1+margem) + reserva de falha + outros.<br><b>Multiplicador:</b> (energia + depreciação + manutenção + filamento + falha) × fator + outros. Escala melhor em impressões longas.</p>
   </div>
   <div class="card"><h2>Filamentos <button id="addFil" type="button">+ Filamento</button></h2>
     <div id="filCat"></div>
