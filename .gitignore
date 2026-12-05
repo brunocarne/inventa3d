@@ -1,0 +1,8 @@
+# Guardrail: dados de clientes nunca vão para o repositório público
+*backup*.json
+inventa3d-*.json
+*.pdf
+*.csv
+*.xlsx
+.env
+.DS_Store
