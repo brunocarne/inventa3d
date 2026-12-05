@@ -59,9 +59,9 @@ button.x{background:transparent;color:var(--mut);padding:6px 8px;font-size:18px;
   </div>
 
   <div class="card">
-    <h2>Peças <button id="addPeca" type="button">+ Peça</button></h2>
+    <h2>Itens / placas <button id="addPeca" type="button">+ Peça</button></h2>
     <div id="pecas"></div>
-    <p class="hint">Tempo e gramas: copie do Bambu Studio (aba <b>Fatiar</b> → resumo da placa). Valores <b>por unidade</b>.</p>
+    <p class="hint">Cada item = <b>uma placa</b> do Bambu Studio. Copie o tempo e os gramas <b>da placa inteira</b> (após fatiar) e informe quantas peças cabem nela. O app divide por peça.</p>
   </div>
 
   <div class="card">
@@ -93,6 +93,7 @@ button.x{background:transparent;color:var(--mut);padding:6px 8px;font-size:18px;
   <h2>Resultado</h2>
   <div class="big"><span>Preço ao cliente</span><b class="num" id="rPreco">R$ 0,00</b></div>
   <div class="hint" id="rLucro"></div>
+  <div class="hint" id="rAlt"></div>
   <div class="res" style="margin-top:10px">
     <span class="k">Tempo de máquina</span><span class="v num" id="rHoras">0h00</span>
     <span class="k">Energia (<span id="rKwh">0</span> kWh)</span><span class="v num" id="rEn"></span>
@@ -158,7 +159,11 @@ nav button[aria-selected=true]{color:var(--acc);background:var(--soft)}
       <div><label for="k_fal">Taxa de falha %</label><input id="k_fal" data-k="falha" type="number" step="1" inputmode="decimal"></div>
       <div><label for="k_mm">Margem sobre filamento %</label><input id="k_mm" data-k="margemMaterial" type="number" step="1" inputmode="decimal"></div>
     </div>
-    <p class="hint">Preço = (horas × R$/h máquina + filamento × (1+margem)) × (1+falha) + mão de obra + outros.</p>
+    <div class="row">
+      <div><label for="k_modo">Modo de preço</label><select id="k_modo" data-k="modoPreco" data-t="s"><option value="hora">Hora de máquina</option><option value="mult">Custo × multiplicador</option></select></div>
+      <div><label for="k_mult">Multiplicador sobre custo</label><input id="k_mult" data-k="multiplicador" type="number" step="0.1" inputmode="decimal"></div>
+    </div>
+    <p class="hint"><b>Hora de máquina:</b> horas × R$/h + filamento × (1+margem) + reserva de falha + mão de obra + outros.<br><b>Multiplicador:</b> (energia + depreciação + manutenção + filamento + falha) × fator + mão de obra + outros. Escala melhor em impressões longas.</p>
   </div>
   <div class="card"><h2>Filamentos <button id="addFil" type="button">+ Filamento</button></h2>
     <div id="filCat"></div>
@@ -201,7 +206,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 
 /* ---------- armazenamento ---------- */
 const LS='inventa3d.v1';
-const DEF_CFG={tarifa:0.9832,potencia:100,valorImpressora:4500,vidaUtil:5000,manutHora:0.25,falha:10,maoObraHora:30,precoHoraMaquina:8,margemMaterial:0,validade:7,empresa:'Inventa 3D',contato:'',seq:1,
+const DEF_CFG={tarifa:0.9832,potencia:100,valorImpressora:4500,vidaUtil:5000,manutHora:0.25,falha:10,maoObraHora:30,precoHoraMaquina:8,margemMaterial:0,modoPreco:'hora',multiplicador:2.5,validade:7,empresa:'Inventa 3D',contato:'',seq:1,
   filamentos:[{id:'pla',nome:'PLA Básico',preco:100},{id:'petg',nome:'PETG',preco:110},{id:'silk',nome:'PLA Silk',preco:120}]};
 let db={cfg:structuredClone(DEF_CFG),quotes:[],clientes:[]};
 function load(){try{const s=localStorage.getItem(LS);if(s){const d=JSON.parse(s);db={cfg:{...DEF_CFG,...d.cfg},quotes:d.quotes||[],clientes:d.clientes||[]}}}catch(e){}}
@@ -210,54 +215,69 @@ load();
 const cfg=()=>db.cfg;
 
 /* ---------- orçamento atual ---------- */
-const novaPeca=()=>({id:uid(),nome:'',qtd:1,h:0,m:0,fil:[{fid:cfg().filamentos[0]?.id||'',g:0}]});
+const novaPeca=()=>({id:uid(),nome:'',pp:1,rep:1,h:0,m:0,fil:[{fid:cfg().filamentos[0]?.id||'',g:0}]});
+// migra itens antigos (qtd/h/m por unidade) para o modelo por placa
+function normQ(q){(q.pecas||[]).forEach(p=>{if(p.pp==null){p.pp=1;p.rep=p.qtd??1;delete p.qtd}});return q}
+db.quotes.forEach(normQ);
 const novoQuote=()=>({id:uid(),numero:null,data:new Date().toISOString(),cliente:{nome:'',tel:''},pecas:[novaPeca()],purga:0,moH:0,outros:0,prazo:'',obs:''});
 let Q=novoQuote();
 
 function filById(id){return cfg().filamentos.find(f=>f.id===id)}
 
+/* Modelo: cada item = uma PLACA do Bambu Studio.
+   tempo e gramas = da placa inteira; pp = peças na placa; rep = quantas vezes imprime a placa. */
 function calc(q=Q){
-  const c=cfg(),fal=n(c.falha)/100,mm=n(c.margemMaterial)/100;
-  let horas=0,gramas=0,mat=0;const linhas=[];
-  for(const p of q.pecas){
-    const qtd=Math.max(0,n(p.qtd)),hu=n(p.h)+n(p.m)/60;
-    let gu=0,mu=0;for(const f of p.fil){const g=n(f.g),fi=filById(f.fid);gu+=g;mu+=g/1000*(fi?n(fi.preco):0)}
-    horas+=hu*qtd;gramas+=gu*qtd;mat+=mu*qtd;linhas.push({p,qtd,hu,gu,mu});
-  }
-  const pricePerG=gramas>0?mat/gramas:(c.filamentos.reduce((a,f)=>a+n(f.preco),0)/Math.max(1,c.filamentos.length))/1000;
-  const purgaG=n(q.purga),purga=purgaG*pricePerG,matTot=mat+purga;
-  const kwh=horas*n(c.potencia)/1000,energia=kwh*n(c.tarifa);
-  const dep=horas*(n(c.vidaUtil)>0?n(c.valorImpressora)/n(c.vidaUtil):0),man=horas*n(c.manutHora);
-  const falCusto=(energia+dep+man+matTot)*fal,mo=n(q.moH)*n(c.maoObraHora),out=n(q.outros);
-  const custo=energia+dep+man+matTot+falCusto+mo+out;
-  // preço por peça (unitário), purga rateada por gramas
-  const itens=linhas.map(l=>{const purgaU=gramas>0?purga*(l.gu/gramas):(linhas.length?purga/linhas.reduce((a,x)=>a+x.qtd,0):0);
-    const unit=(l.hu*n(c.precoHoraMaquina)+(l.mu+purgaU)*(1+mm))*(1+fal);return{nome:l.p.nome||'Peça',qtd:l.qtd,hu:l.hu,gu:l.gu,unit,total:unit*l.qtd}});
-  const preco=itens.reduce((a,i)=>a+i.total,0)+mo+out;
-  return{horas,gramas:gramas+purgaG,kwh,energia,mat:matTot,dep,man,falCusto,mo,out,custo,preco,lucro:preco-custo,itens};
+  const c=cfg(),fal=n(c.falha)/100,mm=n(c.margemMaterial)/100,depH=n(c.vidaUtil)>0?n(c.valorImpressora)/n(c.vidaUtil):0;
+  const G=q.pecas.map(p=>{const rep=Math.max(0,n(p.rep)),pp=Math.max(1,n(p.pp)),hp=n(p.h)+n(p.m)/60;
+    let gp=0,mp=0;for(const f of p.fil){const g=n(f.g),fi=filById(f.fid);gp+=g;mp+=g/1000*(fi?n(fi.preco):0)}
+    return{p,rep,pp,hp,gp,mp,horas:hp*rep,gramas:gp*rep,mat:mp*rep,unidades:pp*rep}});
+  const gramas=G.reduce((a,g)=>a+g.gramas,0),mat0=G.reduce((a,g)=>a+g.mat,0),horas=G.reduce((a,g)=>a+g.horas,0);
+  const pricePerG=gramas>0?mat0/gramas:(c.filamentos.reduce((a,f)=>a+n(f.preco),0)/Math.max(1,c.filamentos.length))/1000;
+  const purgaG=n(q.purga),purga=purgaG*pricePerG;
+  const tot={energia:0,dep:0,man:0,mat:0,fal:0,precoHora:0,precoMult:0};
+  const itens=G.map(g=>{
+    const share=gramas>0?g.gramas/gramas:(G.length?1/G.length:0);
+    const mat=g.mat+purga*share,energia=g.horas*n(c.potencia)/1000*n(c.tarifa),dep=g.horas*depH,man=g.horas*n(c.manutHora);
+    const base=energia+dep+man+mat,falC=base*fal;
+    const pHora=g.horas*n(c.precoHoraMaquina)+mat*(1+mm)+falC;      // falha entra uma vez, como custo repassado
+    const pMult=(base+falC)*n(c.multiplicador);
+    Object.entries({energia,dep,man,mat,fal:falC,precoHora:pHora,precoMult:pMult}).forEach(([k,v])=>tot[k]+=v);
+    const total=c.modoPreco==='mult'?pMult:pHora;
+    return{nome:g.p.nome||'Peça',qtd:g.unidades,horas:g.horas,gramas:g.gramas,unit:g.unidades?total/g.unidades:0,total,g}});
+  const mo=n(q.moH)*n(c.maoObraHora),out=n(q.outros);
+  const custo=tot.energia+tot.dep+tot.man+tot.mat+tot.fal+mo+out;
+  const precoHora=tot.precoHora+mo+out,precoMult=tot.precoMult+mo+out,preco=c.modoPreco==='mult'?precoMult:precoHora;
+  return{horas,gramas:gramas+purgaG,kwh:horas*n(c.potencia)/1000,energia:tot.energia,mat:tot.mat,dep:tot.dep,man:tot.man,falCusto:tot.fal,mo,out,custo,preco,precoHora,precoMult,lucro:preco-custo,itens};
 }
 
 /* ---------- render peças ---------- */
 function filOptions(sel){return cfg().filamentos.map(f=>`<option value="${esc(f.id)}"${f.id===sel?' selected':''}>${esc(f.nome)} — ${brl(n(f.preco))}/kg</option>`).join('')}
 function renderPecas(){
   $('pecas').innerHTML=Q.pecas.map((p,i)=>`<div class="peca" data-i="${i}">
-   <div class="top"><input data-f="nome" value="${esc(p.nome)}" placeholder="Peça ${i+1} (ex: chaveiro)" aria-label="Nome da peça">
-   ${Q.pecas.length>1?`<button class="x" data-act="delPeca" aria-label="Remover peça">×</button>`:''}</div>
+   <div class="top"><input data-f="nome" value="${esc(p.nome)}" placeholder="Item ${i+1} (ex: chaveiro)" aria-label="Nome do item">
+   ${Q.pecas.length>1?`<button class="x" data-act="delPeca" aria-label="Remover item">×</button>`:''}</div>
    <div class="row r3">
-    <div><label>Qtd</label><input data-f="qtd" type="number" min="1" step="1" inputmode="numeric" value="${esc(p.qtd)}"></div>
-    <div><label>Horas/un</label><input data-f="h" type="number" min="0" step="1" inputmode="numeric" value="${esc(p.h)}"></div>
-    <div><label>Min/un</label><input data-f="m" type="number" min="0" max="59" step="1" inputmode="numeric" value="${esc(p.m)}"></div>
+    <div><label>Tempo da placa (h)</label><input data-f="h" type="number" min="0" step="1" inputmode="numeric" value="${esc(p.h)}"></div>
+    <div><label>(min)</label><input data-f="m" type="number" min="0" max="59" step="1" inputmode="numeric" value="${esc(p.m)}"></div>
+    <div><label>Peças na placa</label><input data-f="pp" type="number" min="1" step="1" inputmode="numeric" value="${esc(p.pp)}"></div>
    </div>
-   <label>Filamentos (g por unidade)</label>
+   <label>Filamento da placa inteira (gramas, do Bambu Studio)</label>
    ${p.fil.map((f,j)=>`<div class="fil" data-j="${j}"><select data-ff="fid" aria-label="Filamento">${filOptions(f.fid)}</select>
-     <input data-ff="g" type="number" min="0" step="0.1" inputmode="decimal" value="${esc(f.g)}" aria-label="Gramas">
+     <div style="position:relative"><input data-ff="g" type="number" min="0" step="0.1" inputmode="decimal" value="${esc(f.g)}" aria-label="Gramas" style="padding-right:22px"><span style="position:absolute;right:8px;top:50%;transform:translateY(-50%);color:var(--mut);font-size:12px">g</span></div>
      ${p.fil.length>1?`<button class="x" data-act="delFil" aria-label="Remover filamento">×</button>`:'<span></span>'}</div>`).join('')}
-   <button type="button" data-act="addFil" style="padding:6px 10px;font-size:13px">+ Filamento</button>
+   <div class="row" style="margin-top:6px;align-items:end">
+    <div><label>Quantas vezes imprimir a placa</label><input data-f="rep" type="number" min="1" step="1" inputmode="numeric" value="${esc(p.rep)}"></div>
+    <div><button type="button" data-act="addFil" style="padding:9px 10px;font-size:13px;width:100%">+ Filamento</button></div>
+   </div>
+   <div class="sum hint" data-sum style="background:var(--bg);border-radius:8px;padding:8px;margin-top:4px"></div>
   </div>`).join('');
 }
+function renderSums(r){document.querySelectorAll('.peca').forEach((el,i)=>{const it=r.itens[i];if(!it)return;const s=el.querySelector('[data-sum]');
+  const warn=(it.g.hp>24||it.g.gp>1000)?'<br><b style="color:var(--bad)">Confira: mais de 24 h ou 1 kg por placa é incomum na A1.</b>':'';
+  s.innerHTML=`Total: <b class="num">${it.qtd}</b> peça(s) · <b class="num">${hfmt(it.horas)}</b> de máquina · <b class="num">${Math.round(it.gramas)} g</b><br>Por peça: <b class="num">${hfmt(it.qtd?it.horas/it.qtd:0)}</b> · <b class="num">${(it.qtd?it.gramas/it.qtd:0).toFixed(1).replace('.',',')} g</b> · <b class="num">${brl(it.unit)}</b>${warn}`})}
 $('pecas').addEventListener('input',e=>{
   const pe=e.target.closest('.peca');if(!pe)return;const p=Q.pecas[+pe.dataset.i];
-  if(e.target.dataset.f){p[e.target.dataset.f]=e.target.dataset.f==='nome'?e.target.value:e.target.value}
+  if(e.target.dataset.f)p[e.target.dataset.f]=e.target.value;
   if(e.target.dataset.ff){const f=p.fil[+e.target.closest('.fil').dataset.j];f[e.target.dataset.ff]=e.target.value}
   update();
 });
@@ -295,6 +315,9 @@ function update(){
   $('rCusto').textContent=brl(r.custo);$('rCh').textContent=r.horas>0?brl((r.custo-r.mo-r.out)/r.horas)+'/h':'—';
   const pct=r.preco>0?r.lucro/r.preco*100:0;
   $('rLucro').innerHTML=r.preco>0?`Lucro <b class="num">${brl(r.lucro)}</b> <span class="pill ${r.lucro>=0?'ok':'bad'}">${pct.toFixed(0)}% do preço</span>${r.lucro<0?' — preço/hora abaixo do custo':''}`:'';
+  renderSums(r);
+  const alt=cfg().modoPreco==='mult'?['hora de máquina',r.precoHora]:['custo × '+String(cfg().multiplicador).replace('.',','),r.precoMult];
+  $('rAlt').innerHTML=r.preco>0?`Comparativo pelo modo ${alt[0]}: <b class="num">${brl(alt[1])}</b>`:'';
   const w=waLink(r);const a=$('btnWpp');if(w){a.href=w;a.style.display='inline-block'}else a.style.display='none';
 }
 
@@ -327,8 +350,8 @@ $('histList').addEventListener('click',e=>{
 /* ---------- config ---------- */
 function fillCfg(){document.querySelectorAll('[data-k]').forEach(el=>el.value=cfg()[el.dataset.k]);
   $('depH').textContent=brl(n(cfg().vidaUtil)>0?n(cfg().valorImpressora)/n(cfg().vidaUtil):0)+'/h';renderFilCat()}
-document.querySelectorAll('[data-k]').forEach(el=>el.addEventListener('input',()=>{cfg()[el.dataset.k]=el.dataset.t==='s'?el.value:n(el.value);persist();
-  $('depH').textContent=brl(n(cfg().vidaUtil)>0?n(cfg().valorImpressora)/n(cfg().vidaUtil):0)+'/h';update()}));
+document.querySelectorAll('[data-k]').forEach(el=>['input','change'].forEach(ev=>el.addEventListener(ev,()=>{cfg()[el.dataset.k]=el.dataset.t==='s'?el.value:n(el.value);persist();
+  $('depH').textContent=brl(n(cfg().vidaUtil)>0?n(cfg().valorImpressora)/n(cfg().vidaUtil):0)+'/h';update()})));
 function renderFilCat(){
   $('filCat').innerHTML=cfg().filamentos.map((f,i)=>`<div class="fil" data-i="${i}" style="grid-template-columns:minmax(0,1fr) 100px 34px">
    <input data-c="nome" value="${esc(f.nome)}" aria-label="Nome do filamento"><input data-c="preco" type="number" step="1" inputmode="decimal" value="${esc(f.preco)}" aria-label="R$/kg">
@@ -351,7 +374,7 @@ async function saveFile(filename,data,mime){
 }
 $('btnExp').onclick=()=>saveFile('inventa3d-backup-'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify(db,null,1),'application/json');
 $('fileImp').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const d=JSON.parse(await f.text());if(!d.cfg||!Array.isArray(d.quotes))throw 0;
-  ask('Substituir todos os dados deste aparelho pelo backup?',()=>{db={cfg:{...DEF_CFG,...d.cfg},quotes:d.quotes,clientes:d.clientes||[]};persist();fillCfg();renderHist();renderClientes();Q=novoQuote();fillForm();flash('Backup importado.')})}
+  ask('Substituir todos os dados deste aparelho pelo backup?',()=>{db={cfg:{...DEF_CFG,...d.cfg},quotes:d.quotes.map(normQ),clientes:d.clientes||[]};persist();fillCfg();renderHist();renderClientes();Q=novoQuote();fillForm();flash('Backup importado.')})}
   catch(_){flash('Arquivo de backup inválido.')}e.target.value=''};
 
 /* ---------- PDF ---------- */
@@ -376,7 +399,7 @@ function gerarPDF(){
   doc.setFont('helvetica','normal');doc.setFontSize(10);y+=9;
   const line=(desc,qtd,tempo,un,tot)=>{if(y>260){doc.addPage();y=20}const d=doc.splitTextToSize(desc,78);doc.text(d,cols[0]+2,y);doc.text(String(qtd),cols[1]+8,y,{align:'center'});
     doc.text(tempo,cols[2]+12,y,{align:'center'});doc.text(un,cols[3]+20,y,{align:'right'});doc.text(tot,cols[4]-2,y,{align:'right'});y+=5*d.length+2;doc.setDrawColor(227,223,216);doc.line(M,y-4,W-M,y-4)};
-  r.itens.forEach(i=>line(i.nome,i.qtd,hfmt(i.hu),brl(i.unit),brl(i.total)));
+  r.itens.forEach(i=>line(i.nome,i.qtd,hfmt(i.qtd?i.horas/i.qtd:0),brl(i.unit),brl(i.total)));
   if(r.mo>0)line('Acabamento / pós-processamento','-','-','-',brl(r.mo));
   if(r.out>0)line('Outros (embalagem, frete)','-','-','-',brl(r.out));
   y+=4;doc.setFillColor(...ORG);doc.roundedRect(W-M-80,y-6,80,13,2,2,'F');doc.setTextColor(255);doc.setFont('helvetica','bold');doc.setFontSize(13);

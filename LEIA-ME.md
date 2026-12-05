@@ -15,4 +15,4 @@ Safari → abrir a URL → Compartilhar → "Adicionar à Tela de Início".
 
 ## Dados
 Ficam no aparelho (localStorage). Use Config → Exportar backup.
-Atualizou o app? Incremente `C='inventa3d-v1'` no sw.js.
+Atualizou o app? Incremente `C='inventa3d-vN'` no sw.js.
