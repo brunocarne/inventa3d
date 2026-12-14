@@ -64,3 +64,17 @@ test('aplicarImpressora preenche equipamento e gasto anual',()=>{const c={...cle
   aplicarImpressora(c,{marca:'X',nome:'Impressora X',watts:135,preco:5900,vida:5500,manutH:1});
   assert.deepEqual([c.potencia,c.valorImpressora,c.vidaUtil,c.manutAnual,c.impressora],[135,5900,5500,1200,'Impressora X']);
   assert.equal(cleanDB({cfg:c}).cfg.impressora,'Impressora X')});
+
+test('canal/regime que não seja string cai no padrão',()=>{
+  const d=Dados.cleanDB({cfg:{canal:['SHOPEE_PADRAO'],regime:['SIMPLES_4']},quotes:[{canal:['SHOPEE_PADRAO'],regime:['SIMPLES_4']}]});
+  for(const o of [d.cfg,d.quotes[0]]){assert.strictEqual(o.canal,'PIX');assert.strictEqual(o.regime,'MEI')}
+});
+test('cleanDB não quebra com filamentos:[null]',()=>{
+  assert.doesNotThrow(()=>Dados.cleanDB({cfg:{filamentos:[null]}}));
+});
+test('cleanDB não quebra com fil:[null]',()=>{
+  assert.doesNotThrow(()=>Dados.cleanDB({quotes:[{pecas:[{fil:[null]}]}]}));
+});
+test('cleanDB não quebra com canal:{toString:1}',()=>{
+  assert.doesNotThrow(()=>Dados.cleanDB({cfg:{canal:{toString:1}},quotes:[{canal:{toString:1},regime:{toString:1}}]}));
+});

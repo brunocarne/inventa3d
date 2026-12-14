@@ -9,7 +9,7 @@ const DEF_CFG={tarifa:0.9832,potencia:100,valorImpressora:4500,vidaUtil:5000,usa
 // nomes do catálogo passam de 60 chars e ele tem ~100 itens: limites menores cortariam filamentos ao reabrir
 const MAX_NOME_FIL=100,MAX_FIL=200;
 /* ---------- guardrails de dados: tipagem, limites e saneamento (localStorage e backup importado) ---------- */
-const S=(v,max=200)=>String(v??'').replace(/[\u0000-\u001f\u007f]/g,' ').slice(0,max);
+const S=(v,max=200)=>String(typeof v==='object'?'':v??'').replace(/[\u0000-\u001f\u007f]/g,' ').slice(0,max);
 const NUM=(v,min=0,max=1e7)=>Math.min(max,Math.max(min,n(v)));
 const ID=v=>/^[a-z0-9_-]{1,32}$/i.test(String(v))?String(v):uid();
 const ISO=v=>{const d=new Date(v);return isNaN(d)?new Date().toISOString():d.toISOString()};
@@ -18,11 +18,11 @@ const LIM={margem:[20,300],perda:[0,50],taxaC:[0,50],taxaF:[0,1000]};
 const VAZIO_E_PADRAO=['perda','moPreparo','moAcabamento','moHora','embalagem','margem','taxaC','taxaF'];
 const vazio=v=>v==null||String(v).trim()==='';
 const num=(k,v,def)=>NUM(vazio(v)?def:v,...(LIM[k]||[]));
-const chave=(obj,k,def)=>Object.hasOwn(obj,k)?k:def;
+const chave=(obj,k,def)=>typeof k==='string'&&Object.hasOwn(obj,k)?k:def;
 const FOTO=/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/;
 function cleanPeca(p){p=p||{};const old=p.pp==null;
   return{id:ID(p.id),nome:S(p.nome,120),pp:NUM(old?1:p.pp,1,10000),rep:NUM(old?(p.qtd??1):p.rep,0,10000),h:NUM(p.h,0,1000),m:NUM(p.m,0,59),
-    multi:!!p.multi,purga:NUM(p.purga,0,100000),fil:(Array.isArray(p.fil)&&p.fil.length?p.fil:[{}]).slice(0,8).map(f=>({fid:S(f.fid,32),g:NUM(f.g,0,100000)}))}}
+    multi:!!p.multi,purga:NUM(p.purga,0,100000),fil:(Array.isArray(p.fil)&&p.fil.length?p.fil:[{}]).slice(0,8).map(f=>f||{}).map(f=>({fid:S(f.fid,32),g:NUM(f.g,0,100000)}))}}
 function cleanQuote(q,cfg=DEF_CFG){q=q||{};const pecas=(Array.isArray(q.pecas)?q.pecas:[]).slice(0,50).map(cleanPeca);if(!pecas.length)pecas.push(cleanPeca({}));
   // migração: purga global antiga vai para o 1º item, marcado como multicolor
   if(n(q.purga)>0&&!pecas.some(p=>p.multi)){pecas[0].multi=true;pecas[0].purga=NUM(q.purga,0,100000)/Math.max(1,pecas[0].rep)}
@@ -36,7 +36,7 @@ function cleanDB(d){d=d||{};const c=structuredClone(DEF_CFG);const dc=d.cfg||{};
     c[k]=typeof def==='boolean'?dc[k]===true:typeof def==='number'?num(k,dc[k],def):S(dc[k],120)}
   if(dc.manutHora!=null&&dc.manutAnual==null)c.manutAnual=NUM(dc.manutHora,0,1000)*c.horasAno;
   c.canal=chave(CANAIS,c.canal,DEF_CFG.canal);c.regime=chave(REGIMES,c.regime,DEF_CFG.regime);
-  if(Array.isArray(dc.filamentos)&&dc.filamentos.length)c.filamentos=dc.filamentos.slice(0,MAX_FIL).map(f=>({id:ID(f.id),nome:S(f.nome,MAX_NOME_FIL),preco:NUM(f.preco,0,10000)}));
+  if(Array.isArray(dc.filamentos)&&dc.filamentos.length)c.filamentos=dc.filamentos.slice(0,MAX_FIL).map(f=>f||{}).map(f=>({id:ID(f.id),nome:S(f.nome,MAX_NOME_FIL),preco:NUM(f.preco,0,10000)}));
   return{cfg:c,quotes:(Array.isArray(d.quotes)?d.quotes:[]).slice(0,5000).map(q=>cleanQuote(q,c)),
     clientes:(Array.isArray(d.clientes)?d.clientes:[]).slice(0,5000).map(x=>({nome:S(x?.nome,120),tel:S(x?.tel,30).replace(/[^\d()+\- ]/g,'')})).filter(x=>x.nome)}}
 // copia do catálogo para "Meus filamentos"; nome repetido reaproveita o item e mantém o preço do usuário

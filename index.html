@@ -16,7 +16,7 @@
 /* Plano: app de bolso, cartões, laranja "filamento" como acento, números em mono */
 :root{--bg:#f5f4f1;--card:#fff;--ink:#1d1b18;--mut:#6b665e;--line:#e3dfd8;--acc:#ff6a1a;--acc2:#c94d08;--ok:#1f8a4c;--bad:#c62828;--soft:#fff1e8}
 @media (prefers-color-scheme:dark){:root{--bg:#141311;--card:#1f1d1a;--ink:#f1eee9;--mut:#a39d93;--line:#34312c;--acc:#ff7a33;--acc2:#ffa36b;--ok:#4cc27e;--bad:#ff6b6b;--soft:#2b211a}}
-*{box-sizing:border-box}html,body{margin:0}
+*{box-sizing:border-box}html,body{margin:0}[hidden]{display:none!important}
 body{background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:env(safe-area-inset-top) env(safe-area-inset-right) calc(76px + env(safe-area-inset-bottom)) env(safe-area-inset-left)}
 .num{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-variant-numeric:tabular-nums}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
@@ -43,7 +43,7 @@ button.x{background:transparent;color:var(--mut);padding:6px 8px;font-size:18px;
 .peca{border:1px dashed var(--line);border-radius:12px;padding:10px;margin-bottom:10px}
 .peca .top{display:flex;gap:6px;align-items:center;margin-bottom:8px}
 .fil{display:grid;grid-template-columns:minmax(0,1fr) 92px 34px;gap:6px;margin-bottom:6px;align-items:center}
-.hint{font-size:12px;color:var(--mut);margin:4px 0 0}
+.hint{font-size:12px;color:var(--mut);margin:4px 0 0}.hint a{color:var(--acc)}
 .chk{display:flex;gap:8px;align-items:flex-start;font-size:13px;color:var(--ink);background:var(--soft);border-radius:9px;padding:9px 10px;margin:2px 0 10px;cursor:pointer}
 .chk input{width:20px;height:20px;flex:none;margin:0;accent-color:var(--acc)}
 .unit{position:relative}.unit input{padding-right:24px}.unit span{position:absolute;right:9px;top:50%;transform:translateY(-50%);color:var(--mut);font-size:12px}
@@ -51,6 +51,15 @@ button.x{background:transparent;color:var(--mut);padding:6px 8px;font-size:18px;
 .calcbox{background:var(--soft);border-radius:9px;padding:9px 10px;font-size:13px}
 .res a{color:var(--acc);font-size:12px;margin-left:4px}
 .actions{display:flex;gap:8px;flex-wrap:wrap}
+details.card summary,.res-det summary{cursor:pointer;font-weight:600;font-size:14px}details.card summary{text-transform:uppercase;letter-spacing:.06em;color:var(--mut)}details.card[open] summary{margin-bottom:10px}
+.canais{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-bottom:10px}
+.canais button{background:var(--bg);border:1px solid var(--line);color:var(--ink);padding:8px;text-align:left}
+.canais button small{display:block;color:var(--mut);font-weight:400}
+.canais button[aria-pressed=true]{border-color:var(--acc);background:var(--soft);color:var(--acc2)}
+input[type=range]{padding:0;accent-color:var(--acc);background:transparent;border:0}
+@media (min-width:900px){main{max-width:1100px;display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:0 14px;align-items:start}
+#tab-res{position:sticky;top:10px;max-height:calc(100vh - 90px);overflow:auto}
+#tab-hist,#tab-cfg{grid-column:1/-1;width:100%;max-width:720px;margin:0 auto}}
 </style>
 <header><div class="logo">i3D</div><div><h1>Inventa 3D</h1><small>Orçamentos · Bambu Lab A1 + AMS Lite</small></div></header>
 
@@ -58,24 +67,78 @@ button.x{background:transparent;color:var(--mut);padding:6px 8px;font-size:18px;
 <!-- ============ ABA ORÇAMENTO ============ -->
 <section id="tab-orc">
   <div class="card">
-    <h2>Cliente <span id="qNum" class="num" style="text-transform:none"></span></h2>
+    <h2>1. Dados do fatiador <span id="qNum" class="num" style="text-transform:none"></span></h2>
     <div class="row">
-      <div><label for="cNome">Nome</label><input id="cNome" maxlength="120" list="cliList" autocomplete="off" placeholder="Nome do cliente"></div>
+      <div><label for="cNome">Nome do cliente</label><input id="cNome" maxlength="120" list="cliList" autocomplete="off" placeholder="Nome do cliente"></div>
       <div><label for="cTel">Telefone</label><input id="cTel" maxlength="30" type="tel" inputmode="tel" placeholder="(15) 99999-9999"></div>
     </div>
     <datalist id="cliList"></datalist>
+    <label>Exemplos prontos (preenchem a 1ª placa)</label>
+    <div class="actions" id="exemplos" style="margin-bottom:10px">
+      <button type="button" data-ex="0">Chaveiro / Miniatura</button>
+      <button type="button" data-ex="1">Vaso Decorativo / Estatueta</button>
+      <button type="button" data-ex="2">Peça Técnica / Protótipo</button>
+    </div>
+    <div id="pecas"></div>
+    <div class="actions"><button id="addPeca" type="button">+ Peça</button></div>
+    <p class="hint">Cada item = <b>uma placa</b> do Bambu Studio. Copie o tempo e os gramas <b>da placa inteira</b> (após fatiar) e informe quantas peças cabem nela. O app divide por peça.</p>
+    <div id="fotos"></div>
   </div>
 
   <div class="card">
-    <h2>Itens / placas <button id="addPeca" type="button">+ Peça</button></h2>
-    <div id="pecas"></div>
-    <p class="hint">Cada item = <b>uma placa</b> do Bambu Studio. Copie o tempo e os gramas <b>da placa inteira</b> (após fatiar) e informe quantas peças cabem nela. O app divide por peça.</p>
+    <h2>2. Equipamento e material</h2>
+    <p class="hint" style="margin:0 0 8px">O filamento é escolhido em cada placa, no bloco 1 (seus filamentos ou o catálogo).</p>
+    <div class="row">
+      <div><label for="o_marca">Impressora: marca</label><select id="o_marca" data-imp="marca"></select></div>
+      <div><label for="o_modelo">Modelo</label><select id="o_modelo" data-imp="modelo"></select></div>
+    </div>
+    <div class="row r3">
+      <div><label for="o_pot">Potência (W)</label><input id="o_pot" data-k="potencia" type="number" min="0" step="1" inputmode="numeric"></div>
+      <div><label for="o_tar">Tarifa R$/kWh</label><input id="o_tar" data-k="tarifa" type="number" min="0" step="0.0001" inputmode="decimal"></div>
+      <div><label for="o_perda">Perda %</label><input id="o_perda" data-k="perda" type="number" min="0" max="50" step="1" inputmode="decimal"></div>
+    </div>
   </div>
+
+  <div class="card">
+    <h2>3. Canal e margem</h2>
+    <label>Canal de venda (comissão + taxa fixa por peça)</label>
+    <div class="canais" id="canais"></div>
+    <div class="row" id="custom" hidden>
+      <div><label for="taxaC">Comissão % (0–50)</label><input id="taxaC" type="number" min="0" max="50" step="0.5" inputmode="decimal"></div>
+      <div><label for="taxaF">Taxa fixa R$ por peça</label><input id="taxaF" type="number" min="0" max="1000" step="0.5" inputmode="decimal"></div>
+    </div>
+    <label for="margem">Margem: <b class="num" id="margemV"></b></label>
+    <input id="margem" type="range" min="20" max="300" step="5">
+    <div class="row r1"><div><label for="regime">Regime tributário</label><select id="regime"></select></div></div>
+  </div>
+
+  <details class="card">
+    <summary>Custos da oficina</summary>
+    <label class="chk"><input type="checkbox" id="o_usaMO" data-k="usaMO" data-t="b"> <span><b>Cobrar mão de obra</b> — preparo e acabamento a cada impressão da placa</span></label>
+    <div class="row r3">
+      <div><label for="o_prep">Preparo (min)</label><input id="o_prep" data-k="moPreparo" type="number" min="0" step="1" inputmode="numeric"></div>
+      <div><label for="o_acab">Acabamento (min)</label><input id="o_acab" data-k="moAcabamento" type="number" min="0" step="1" inputmode="numeric"></div>
+      <div><label for="o_moh">Mão de obra R$/h</label><input id="o_moh" data-k="moHora" type="number" min="0" step="1" inputmode="decimal"></div>
+    </div>
+    <div class="row">
+      <div><label for="o_valor">Preço da máquina (R$)</label><input id="o_valor" data-k="valorImpressora" type="number" min="0" step="10" inputmode="decimal"></div>
+      <div><label for="o_vida">Vida útil (h)</label><input id="o_vida" data-k="vidaUtil" type="number" min="0" step="100" inputmode="numeric"></div>
+    </div>
+    <div class="row">
+      <div><label for="o_man">Manutenção: gasto por ano (R$)</label><input id="o_man" data-k="manutAnual" type="number" min="0" step="10" inputmode="decimal"></div>
+      <div><label for="o_hano">Horas impressas por ano</label><input id="o_hano" data-k="horasAno" type="number" min="0" step="50" inputmode="numeric"></div>
+    </div>
+    <div class="row">
+      <div><label for="o_falha">Falha %</label><input id="o_falha" data-k="falha" type="number" min="0" step="1" inputmode="decimal"></div>
+      <div><label for="o_emb">Embalagem R$ (por pedido)</label><input id="o_emb" data-k="embalagem" type="number" min="0" step="0.5" inputmode="decimal"></div>
+    </div>
+    <p class="hint">Valem para todos os orçamentos (mesmos valores da aba Config). Depreciação e manutenção ligam/desligam na <a href="#" data-goto="cfg">Config</a>.</p>
+  </details>
 
   <div class="card">
     <h2>Extras do projeto</h2>
     <div class="row">
-      <div style="grid-column:1/-1"><label for="outros">Outros custos R$ (embalagem, frete, acabamento)</label><input id="outros" type="number" inputmode="decimal" min="0" step="0.5" value="0"></div>
+      <div style="grid-column:1/-1"><label for="outros">Outros custos R$ (frete etc., sem margem)</label><input id="outros" type="number" inputmode="decimal" min="0" step="0.5" value="0"></div>
     </div>
     <div class="row r1"><div><label for="prazo">Prazo de entrega</label><input id="prazo" maxlength="80" placeholder="ex: 3 dias úteis"></div></div>
     <div class="row r1"><div><label for="obs">Observações (vão no PDF)</label><textarea id="obs" rows="2" maxlength="1000"></textarea></div></div>
@@ -88,32 +151,55 @@ button.x{background:transparent;color:var(--mut);padding:6px 8px;font-size:18px;
 .res .sep{grid-column:1/-1;border-top:1px solid var(--line);margin:6px 0}
 .big{display:flex;justify-content:space-between;align-items:baseline;margin-top:6px}
 .big b{font-size:28px;color:var(--acc)}
+.bar{display:flex;height:12px;border-radius:99px;overflow:hidden;background:var(--line);margin:10px 0 6px}
+.legend{display:flex;flex-wrap:wrap;gap:2px 10px;font-size:12px;color:var(--mut)}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px}
+.erro{color:var(--bad);font-weight:600;margin:6px 0}
 .pill{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;font-weight:700}
 .pill.ok{background:color-mix(in srgb,var(--ok) 15%,transparent);color:var(--ok)}
 .pill.bad{background:color-mix(in srgb,var(--bad) 15%,transparent);color:var(--bad)}
 </style>
-<section id="tab-res" class="card" style="max-width:720px;margin:10px auto">
+<section id="tab-res" class="card">
   <h2>Resultado</h2>
-  <div class="big"><span>Preço ao cliente</span><b class="num" id="rPreco">R$ 0,00</b></div>
-  <div class="hint" id="rLucro"></div>
-  <div class="hint" id="rAlt"></div>
-  <div class="res" style="margin-top:10px">
-    <span class="k">Tempo de máquina</span><span class="v num" id="rHoras">0h00</span>
-    <span class="k">Energia (<span id="rKwh">0</span> kWh)</span><span class="v num" id="rEn"></span>
-    <span class="k">Filamento (<span id="rG">0</span> g)</span><span class="v num" id="rMat"></span>
-    <span class="k">Purga AMS (<span id="rPG">0</span> g)</span><span class="v num" id="rPur"></span>
-    <span class="k">Depreciação <a href="#" data-goto="cfg">ajustar</a></span><span class="v num" id="rDep"></span>
-    <span class="k">Manutenção <a href="#" data-goto="cfg">ajustar</a></span><span class="v num" id="rMan"></span>
-    <span class="k">Reserva p/ falhas</span><span class="v num" id="rFal"></span>
-    <span class="k">Outros</span><span class="v num" id="rOut"></span>
-    <span class="sep"></span>
-    <span class="k"><b>Custo real</b></span><span class="v num"><b id="rCusto"></b></span>
-    <span class="k">Custo real por hora de máquina</span><span class="v num" id="rCh"></span>
+  <div class="big"><span>Preço no canal<br><small class="hint" id="rCanal"></small></span><b class="num" id="rPreco">R$ 0,00</b></div>
+  <p class="erro" id="rErro" role="alert" hidden></p>
+  <div class="res" style="margin-top:8px">
+    <span class="k"><b>Custo</b></span><span class="v num"><b id="rCusto"></b></span>
+    <span class="k">Custo por peça</span><span class="v num" id="rCustoPc"></span>
+    <span class="k">Lucro líquido <span id="rPct"></span></span><span class="v num" id="rLucro"></span>
+    <span class="k" data-se="taxas">Taxa do canal</span><span class="v num" data-se="taxas" id="rTaxas"></span>
+    <span class="k" data-se="imposto">Imposto</span><span class="v num" data-se="imposto" id="rImposto"></span>
   </div>
+  <div class="bar" id="rBar" aria-hidden="true"></div>
+  <div class="legend" id="rLeg"></div>
+  <p class="hint" style="margin-top:12px">Comparativo (mesma margem e regime)</p>
+  <div class="res">
+    <span class="k">Pix</span><span class="v num" id="cPIX"></span>
+    <span class="k">Cartão</span><span class="v num" id="cCARD"></span>
+    <span class="k">Shopee Frete Grátis</span><span class="v num" id="cSHOPEE"></span>
+    <span class="k">Mercado Livre Premium</span><span class="v num" id="cML"></span>
+  </div>
+  <details class="res-det" style="margin-top:10px">
+    <summary>Detalhes</summary>
+    <div class="res" style="margin-top:8px">
+      <span class="k">Tempo de máquina</span><span class="v num" id="rHoras">0h00</span>
+      <span class="k">Energia (<span id="rKwh">0</span> kWh)</span><span class="v num" id="rEn"></span>
+      <span class="k">Filamento (<span id="rG">0</span> g)</span><span class="v num" id="rMat"></span>
+      <span class="k">Purga AMS (<span id="rPG">0</span> g)</span><span class="v num" id="rPur"></span>
+      <span class="k">Depreciação <a href="#" data-goto="cfg">ajustar</a></span><span class="v num" id="rDep"></span>
+      <span class="k">Manutenção <a href="#" data-goto="cfg">ajustar</a></span><span class="v num" id="rMan"></span>
+      <span class="k">Mão de obra</span><span class="v num" id="rMO"></span>
+      <span class="k">Reserva p/ falhas</span><span class="v num" id="rFal"></span>
+      <span class="k">Embalagem</span><span class="v num" id="rEmb"></span>
+      <span class="k">Outros</span><span class="v num" id="rOut"></span>
+      <span class="k">Custo por hora de máquina</span><span class="v num" id="rCh"></span>
+    </div>
+  </details>
   <div class="actions" style="margin-top:14px">
     <button class="pri" id="btnPdf" type="button">Gerar PDF</button>
     <button id="btnSalvar" type="button">Salvar</button>
     <a id="btnWpp" class="ghost" style="display:none;padding:10px 14px;border-radius:10px;border:1px solid var(--line);color:var(--ink);text-decoration:none;font-weight:600" target="_blank" rel="noopener">WhatsApp</a>
+    <button class="ghost" id="btnCopiar" type="button">Copiar texto</button>
     <button class="ghost" id="btnNovo" type="button">Novo</button>
   </div>
   <p class="hint" id="msg" role="status"></p>
@@ -162,19 +248,13 @@ nav button[aria-selected=true]{color:var(--acc);background:var(--soft)}
     </div>
     <div class="calcbox">Manutenção = gasto anual ÷ horas por ano = <b class="num" id="manH"></b> por hora impressa</div>
   </div>
-  <div class="card"><h2>Preço</h2>
+  <div class="card"><h2>Impressora e falhas</h2>
     <div class="row">
-      <div><label for="k_phm">Preço hora de máquina R$/h</label><input id="k_phm" data-k="precoHoraMaquina" type="number" step="0.5" inputmode="decimal"></div>
-      <div><label for="k_mult">Multiplicador sobre custo</label><input id="k_mult" data-k="multiplicador" type="number" step="0.1" inputmode="decimal"></div>
+      <div><label for="k_marca">Impressora: marca</label><select id="k_marca" data-imp="marca"></select></div>
+      <div><label for="k_modelo">Modelo</label><select id="k_modelo" data-imp="modelo"></select></div>
     </div>
-    <div class="row">
-      <div><label for="k_fal">Taxa de falha %</label><input id="k_fal" data-k="falha" type="number" step="1" inputmode="decimal"></div>
-      <div><label for="k_mm">Margem sobre filamento %</label><input id="k_mm" data-k="margemMaterial" type="number" step="1" inputmode="decimal"></div>
-    </div>
-    <div class="row r1">
-      <div><label for="k_modo">Modo de preço</label><select id="k_modo" data-k="modoPreco" data-t="s"><option value="hora">Hora de máquina</option><option value="mult">Custo × multiplicador</option></select></div>
-    </div>
-    <p class="hint"><b>Hora de máquina:</b> horas × R$/h + filamento × (1+margem) + reserva de falha + outros.<br><b>Multiplicador:</b> (energia + depreciação + manutenção + filamento + falha) × fator + outros. Escala melhor em impressões longas.</p>
+    <div class="row r1"><div><label for="k_fal">Taxa de falha %</label><input id="k_fal" data-k="falha" type="number" min="0" step="1" inputmode="decimal"></div></div>
+    <p class="hint">Escolher o modelo preenche potência, preço, vida útil e gasto anual de manutenção. Todos seguem editáveis.</p>
   </div>
   <div class="card"><h2>Filamentos <button id="addFil" type="button">+ Filamento</button></h2>
     <div id="filCat"></div>
@@ -206,6 +286,9 @@ nav button[aria-selected=true]{color:var(--acc);background:var(--soft)}
 <div class="dlg" id="dlg"><div class="box"><p id="dlgTxt" style="margin-top:0"></p><div class="actions" style="justify-content:flex-end"><button class="ghost" id="dlgNo" type="button">Cancelar</button><button class="pri" id="dlgYes" type="button">Confirmar</button></div></div></div>
 
 <script src="jspdf.umd.min.js"></script>
+<script src="catalogo.js"></script>
+<script src="calc.js"></script>
+<script src="dados.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
