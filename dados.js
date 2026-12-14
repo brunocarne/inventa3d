@@ -46,7 +46,8 @@ function novoFilamentoDoCatalogo(cfg,item){
   if(!f){f={id:uid(),nome,preco:NUM(item.preco,0,10000)};cfg.filamentos.push(f)}
   return f.id}
 function aplicarImpressora(cfg,imp){
-  Object.assign(cfg,{potencia:imp.watts,valorImpressora:imp.preco,vidaUtil:imp.vida,manutAnual:imp.manutH*cfg.horasAno,impressora:imp.nome})}
+  Object.assign(cfg,{potencia:imp.watts,valorImpressora:imp.preco,vidaUtil:imp.vida,impressora:imp.nome});
+  if(n(cfg.horasAno)>0)cfg.manutAnual=imp.manutH*cfg.horasAno}
 
 const Dados={DEF_CFG,S,NUM,ID,ISO,uid,cleanPeca,cleanQuote,cleanDB,novoFilamentoDoCatalogo,aplicarImpressora};
 g.Dados=Dados;

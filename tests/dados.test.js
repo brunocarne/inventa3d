@@ -78,3 +78,7 @@ test('cleanDB não quebra com fil:[null]',()=>{
 test('cleanDB não quebra com canal:{toString:1}',()=>{
   assert.doesNotThrow(()=>Dados.cleanDB({cfg:{canal:{toString:1}},quotes:[{canal:{toString:1},regime:{toString:1}}]}));
 });
+test('impressora sem horas por ano mantém o gasto anual de manutenção',()=>{
+  for(const h of [0,'']){const c={...cleanDB({}).cfg,horasAno:h,manutAnual:300};
+    aplicarImpressora(c,{marca:'X',nome:'Impressora X',watts:135,preco:5900,vida:5500,manutH:1});
+    assert.deepEqual([c.manutAnual,c.potencia,c.impressora],[300,135,'Impressora X'],`horasAno ${JSON.stringify(h)}`)}});

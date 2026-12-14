@@ -15,6 +15,7 @@ Safari → abrir a URL → Compartilhar → "Adicionar à Tela de Início".
 
 ## Dados
 Ficam no aparelho (localStorage). Use Config → Exportar backup.
+Testes (Node, sem dependências): `node --test`.
 Atualizou o app? Incremente `C='inventa3d-vN'` no sw.js.
 
 ## Segurança (repo público)
@@ -22,7 +23,7 @@ Atualizou o app? Incremente `C='inventa3d-vN'` no sw.js.
 - **`.gitignore`** bloqueia backups (`*backup*.json`), PDFs e planilhas — nunca suba dados de clientes (LGPD).
 - **CSP** via `<meta>`: só scripts do próprio domínio, sem inline, sem conexões externas.
 - **jsPDF hospedado no repo** (MIT, `LICENSE-jspdf.txt`): sem dependência de CDN em tempo de execução.
-- **Entrada saneada:** todo texto renderizado é escapado; backup importado é validado (tipos, limites, máx. 5 MB).
+- **Entrada saneada:** todo texto renderizado é escapado; backup importado é validado (tipos, limites, máx. 20 MB).
 - **Service worker** só cacheia arquivos do próprio site.
 - Conta GitHub: mantenha **2FA** ativo; em Settings → Pages marque **Enforce HTTPS**.
 - Limite conhecido: GitHub Pages não permite cabeçalhos HTTP (`frame-ancestors`, HSTS custom); risco baixo para app sem login.

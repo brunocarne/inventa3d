@@ -73,7 +73,7 @@ $('addPeca').onclick=()=>{Q.pecas.push(novaPeca());renderPecas();update()};
 /* ---------- exemplos prontos ---------- */
 const EXEMPLOS=[{nome:'Chaveiro / Miniatura',g:25,h:1,m:20},{nome:'Vaso Decorativo / Estatueta',g:110,h:4,m:45},{nome:'Peça Técnica / Protótipo',g:260,h:9,m:30}];
 $('exemplos').addEventListener('click',e=>{const x=EXEMPLOS[e.target.dataset.ex];if(!x)return;const p=Q.pecas[0];
-  const usar=()=>{Object.assign(p,{nome:x.nome,h:x.h,m:x.m,multi:false,purga:0,fil:[{fid:p.fil[0].fid,g:x.g}]});renderPecas();update()};
+  const usar=()=>{Object.assign(p,{nome:x.nome,h:x.h,m:x.m,pp:1,rep:1,multi:false,purga:0,fil:[{fid:p.fil[0].fid,g:x.g}]});renderPecas();update()};
   if(p.nome||n(p.h)||n(p.m)||p.fil.some(f=>n(f.g)))ask('Substituir os dados da 1ª placa pelo exemplo?',usar);else usar()});
 
 /* ---------- canal, margem e regime: valem no orçamento e viram o padrão ---------- */
@@ -95,7 +95,7 @@ const bind=[['cNome',v=>Q.cliente.nome=v],['cTel',v=>Q.cliente.tel=v],['outros',
 bind.forEach(([id,fn])=>$(id).addEventListener('input',e=>{fn(e.target.value);if(id==='cNome')autoTel();update()}));
 function autoTel(){const c=db.clientes.find(x=>x.nome.toLowerCase()===Q.cliente.nome.trim().toLowerCase());if(c&&!$('cTel').value){$('cTel').value=c.tel;Q.cliente.tel=c.tel}}
 function fillForm(){$('cNome').value=Q.cliente.nome;$('cTel').value=Q.cliente.tel;$('outros').value=Q.outros;$('prazo').value=Q.prazo;$('obs').value=Q.obs;$('taxaC').value=Q.taxaC;$('taxaF').value=Q.taxaF;
-  $('qNum').textContent=Q.numero?('Nº '+Q.numero):'novo';renderVenda();renderPecas();update()}
+  $('qNum').textContent=Q.numero?('Nº '+Q.numero):'novo';renderVenda();renderPecas();renderFotos();update()}
 function renderClientes(){$('cliList').innerHTML=db.clientes.map(c=>`<option value="${esc(c.nome)}">${esc(c.tel)}</option>`).join('')}
 
 // embalagem e outros já com as taxas do canal: itens + extras = preço
@@ -127,16 +127,57 @@ function update(){
   $('rMan').textContent=brl(r.man);$('rMO').textContent=brl(r.mo);$('rFal').textContent=brl(r.falCusto);$('rEmb').textContent=brl(r.embalagem);$('rOut').textContent=brl(r.out);
   $('rCh').textContent=r.horas>0?brl(r.custo/r.horas)+'/h':'—';
   renderSums(r);
-  const w=waLink(r);const a=$('btnWpp');if(w){a.href=w;a.style.display='inline-block'}else a.style.display='none';
+  const w=waLink(r);const a=$('btnWpp');if(w){a.href=bloqueio(r)?'#':w;a.style.display='inline-block'}else a.style.display='none';
 }
+// Salvar, PDF, WhatsApp e Copiar texto: '' libera, senão o motivo
+const bloqueio=r=>r.erro||(r.preco>0&&(r.horas||r.gramas)?'':'Preencha ao menos uma peça.');
+$('btnWpp').addEventListener('click',e=>{const m=bloqueio(Calc.calcular(Q,cfg()));if(m){e.preventDefault();flash(m)}});
+
+/* ---------- fotos: até 3, reduzidas, salvas no orçamento ---------- */
+function renderFotos(){
+  $('fotos').innerHTML=Q.fotos.map((f,i)=>`<div class="foto"><img src="${esc(f)}" alt="Foto ${i+1}"><button type="button" class="x" data-foto="${i}" aria-label="Remover foto ${i+1}">×</button></div>`).join('')+
+    (Q.fotos.length<3?'<label class="addFoto">+ Foto<input type="file" accept="image/*" multiple hidden></label>':'');
+}
+async function reduzirFoto(file){
+  const img=await createImageBitmap(file),k=Math.min(1,600/Math.max(img.width,img.height));
+  const c=document.createElement('canvas');c.width=Math.max(1,Math.round(img.width*k));c.height=Math.max(1,Math.round(img.height*k));
+  const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(img,0,0,c.width,c.height);img.close();   // fundo branco: PNG transparente não vira preto
+  return c.toDataURL('image/jpeg',0.7);
+}
+$('fotos').addEventListener('change',async e=>{
+  const q=Q,arquivos=[...e.target.files];e.target.value='';let aviso='';
+  for(const file of arquivos){
+    try{const f=await reduzirFoto(file);if(q.fotos.length<3)q.fotos.push(f);else aviso='No máximo 3 fotos.'}
+    catch(_){aviso='Arquivo não é uma imagem.'}}
+  if(q===Q){renderFotos();flash(aviso)}
+});
+$('fotos').addEventListener('click',e=>{const b=e.target.closest('button[data-foto]');if(!b)return;Q.fotos.splice(+b.dataset.foto,1);renderFotos()});
+
+/* ---------- copiar texto: sem custo nem lucro ---------- */
+function textoOrcamento(r){
+  const t=[`Orçamento ${cfg().empresa}${Q.numero?' nº '+Q.numero:''}`,...r.itens.map(i=>`• ${i.qtd}x ${i.nome}`),
+    'Total no Pix: '+brl(r.comparativo.PIX),'Total no Cartão: '+brl(r.comparativo.CARD)];
+  if(r.canal!=='PIX'&&r.canal!=='CARD')t.push(`Total ${CANAIS[r.canal].nome}: ${brl(r.preco)}`);
+  if(Q.prazo)t.push('Prazo: '+Q.prazo);
+  t.push(`Validade: ${cfg().validade} dias.`);
+  return t.join('\n');
+}
+$('btnCopiar').onclick=async()=>{
+  const r=Calc.calcular(Q,cfg()),m=bloqueio(r);if(m){flash(m);return}
+  try{await navigator.clipboard.writeText(textoOrcamento(r));flash('Texto copiado.')}catch(_){flash('Não foi possível copiar o texto.')}
+};
 
 /* ---------- salvar / histórico ---------- */
+const SEM_ESPACO='Sem espaço para salvar. Remova fotos ou exclua orçamentos antigos.';
 function salvar(silent){
+  const r=Calc.calcular(Q,cfg()),m=bloqueio(r);if(m){flash(m);return false}
+  const antes={quotes:[...db.quotes],clientes:db.clientes.map(c=>({...c})),seq:cfg().seq,numero:Q.numero};
   if(!Q.numero){Q.numero=String(cfg().seq).padStart(4,'0');cfg().seq=n(cfg().seq)+1}
-  const r=Calc.calcular(Q,cfg());Q.total=r.preco;Q.atualizado=new Date().toISOString();
+  Q.total=r.preco;Q.atualizado=new Date().toISOString();
   const i=db.quotes.findIndex(x=>x.id===Q.id);const copy=structuredClone(Q);if(i>=0)db.quotes[i]=copy;else db.quotes.unshift(copy);
   const nome=Q.cliente.nome.trim();if(nome){const c=db.clientes.find(x=>x.nome.toLowerCase()===nome.toLowerCase());if(c)c.tel=Q.cliente.tel||c.tel;else db.clientes.push({nome,tel:Q.cliente.tel})}
-  const ok=persist();renderClientes();renderHist();fillCfg();$('qNum').textContent='Nº '+Q.numero;if(ok&&!silent)flash('Orçamento nº '+Q.numero+' salvo.');
+  if(!persist()){db.quotes=antes.quotes;db.clientes=antes.clientes;cfg().seq=antes.seq;Q.numero=antes.numero;flash(SEM_ESPACO);return false}
+  renderClientes();renderHist();fillCfg();$('qNum').textContent='Nº '+Q.numero;if(!silent)flash('Orçamento nº '+Q.numero+' salvo.');return true;
 }
 $('btnSalvar').onclick=()=>salvar();
 $('btnNovo').onclick=()=>ask('Começar um orçamento novo? O atual não salvo será descartado.',()=>{Q=novoQuote();fillForm();flash('')});
@@ -192,16 +233,15 @@ async function saveFile(filename,data,mime){
   try{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=filename;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000);return true}catch(e){flash('Não foi possível salvar o arquivo aqui.');return false}
 }
 $('btnExp').onclick=()=>saveFile('inventa3d-backup-'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify(db,null,1),'application/json');
-$('fileImp').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const d=JSON.parse(await f.text());if(f.size>5e6)throw 0;if(!d||typeof d!=='object'||!d.cfg||!Array.isArray(d.quotes))throw 0;
-  ask('Substituir todos os dados deste aparelho pelo backup?',()=>{db=cleanDB(d);persist();fillCfg();renderHist();renderClientes();Q=novoQuote();fillForm();flash('Backup importado.')})}
+$('fileImp').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{if(f.size>20e6)throw 0;const d=JSON.parse(await f.text());if(!d||typeof d!=='object'||!d.cfg||!Array.isArray(d.quotes))throw 0;
+  ask('Substituir todos os dados deste aparelho pelo backup?',()=>{const ant=db;db=cleanDB(d);if(!persist()){db=ant;flash(SEM_ESPACO);return}fillCfg();renderHist();renderClientes();Q=novoQuote();fillForm();flash('Backup importado.')})}
   catch(_){flash('Arquivo de backup inválido.')}e.target.value=''};
 
 /* ---------- PDF ---------- */
 function gerarPDF(){
   if(!window.jspdf){flash('Biblioteca de PDF não carregou (sem internet?).');return}
-  const r=Calc.calcular(Q,cfg());if(r.erro){flash(r.erro);return}
-  if(r.preco<=0||!(r.horas||r.gramas||r.out)){flash('Preencha ao menos uma peça.');return}
-  salvar(true);
+  if(!salvar(true))return;   // bloqueado ou sem espaço: o aviso já está na tela
+  const r=Calc.calcular(Q,cfg());
   const {jsPDF}=window.jspdf;const doc=new jsPDF({unit:'mm',format:'a4'});const c=cfg();
   const W=210,M=16;let y=18;const ORG=[255,106,26];
   doc.setFillColor(...ORG);doc.rect(0,0,W,30,'F');
@@ -224,7 +264,13 @@ function gerarPDF(){
   y+=4;doc.setFillColor(...ORG);doc.roundedRect(W-M-80,y-6,80,13,2,2,'F');doc.setTextColor(255);doc.setFont('helvetica','bold');doc.setFontSize(13);
   doc.text('TOTAL',W-M-76,y+2.5);doc.text(brl(r.preco),W-M-4,y+2.5,{align:'right'});doc.setTextColor(30);y+=18;
   doc.setFontSize(9);doc.setFont('helvetica','normal');
-  if(Q.obs){doc.setFont('helvetica','bold');doc.text('OBSERVAÇÕES',M,y);doc.setFont('helvetica','normal');const o=doc.splitTextToSize(Q.obs,W-2*M);doc.text(o,M,y+5);y+=5*o.length+8}
+  // fotos lado a lado, mantendo a proporção; foto ilegível (backup adulterado) fica de fora
+  const cel=(W-2*M-8)/3;
+  const fotos=Q.fotos.flatMap(f=>{try{const p=doc.getImageProperties(f),k=cel/Math.max(p.width,p.height);return[{f,w:p.width*k,h:p.height*k}]}catch(_){return[]}});
+  if(fotos.length){const alt=Math.max(...fotos.map(f=>f.h));if(y+alt>285){doc.addPage();y=20}
+    fotos.forEach((f,i)=>doc.addImage(f.f,'JPEG',M+i*(cel+4),y,f.w,f.h));y+=alt+8}
+  if(Q.obs){if(y+5*doc.splitTextToSize(Q.obs,W-2*M).length+5>285){doc.addPage();y=20}doc.setFont('helvetica','bold');doc.text('OBSERVAÇÕES',M,y);doc.setFont('helvetica','normal');const o=doc.splitTextToSize(Q.obs,W-2*M);doc.text(o,M,y+5);y+=5*o.length+8}
+  if(y>282){doc.addPage();y=20}
   doc.setTextColor(110);const cond=doc.splitTextToSize('Condições: valores válidos até a data indicada. Cores e acabamento podem variar levemente conforme o filamento. Produção iniciada após confirmação do pedido.',W-2*M);
   doc.text(cond,M,Math.max(y,270));
   saveFile('Orcamento '+(c.empresa||'Inventa 3D').replace(/[^\w ]/g,'')+' '+Q.numero+' '+(Q.cliente.nome||'').replace(/[^\p{L}\d ]/gu,'').trim()+'.pdf',doc.output('blob'),'application/pdf')

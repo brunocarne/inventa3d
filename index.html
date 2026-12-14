@@ -45,6 +45,10 @@ button.x{background:transparent;color:var(--mut);padding:6px 8px;font-size:18px;
 .fil{display:grid;grid-template-columns:minmax(0,1fr) 92px 34px;gap:6px;margin-bottom:6px;align-items:center}
 .hint{font-size:12px;color:var(--mut);margin:4px 0 0}.hint a{color:var(--acc)}
 .chk{display:flex;gap:8px;align-items:flex-start;font-size:13px;color:var(--ink);background:var(--soft);border-radius:9px;padding:9px 10px;margin:2px 0 10px;cursor:pointer}
+#fotos{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.foto{position:relative}.foto img{display:block;width:88px;height:88px;object-fit:cover;border-radius:9px;border:1px solid var(--line)}
+.foto .x{position:absolute;top:2px;right:2px;background:var(--card)}
+.addFoto{display:grid;place-items:center;width:88px;height:88px;margin:0;border:1px dashed var(--line);border-radius:9px;font-weight:600;cursor:pointer}
 .chk input{width:20px;height:20px;flex:none;margin:0;accent-color:var(--acc)}
 .unit{position:relative}.unit input{padding-right:24px}.unit span{position:absolute;right:9px;top:50%;transform:translateY(-50%);color:var(--mut);font-size:12px}
 .sum{background:var(--bg);border-radius:8px;padding:8px;margin-top:4px}
